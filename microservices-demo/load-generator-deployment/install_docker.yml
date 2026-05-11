@@ -1,0 +1,123 @@
+---
+# ========================================
+# Ansible Playbook: Install Docker
+# ========================================
+
+- name: Install Docker on Load Generator VM
+  hosts: loadgen
+  become: yes
+  gather_facts: yes
+
+  vars:
+    - ansible_python_interpreter: /usr/bin/python3
+
+
+  tasks:
+    - name: Wait for system to be ready
+      wait_for_connection:
+        timeout: 300
+
+    - name: Update apt cache
+      apt:
+        update_cache: yes
+        cache_valid_time: 3600
+
+    - name: Install required system packages
+      apt:
+        name:
+          - apt-transport-https
+          - ca-certificates
+          - curl
+          - gnupg
+          - lsb-release
+          - software-properties-common
+          - python3-pip
+        state: present
+
+    - name: Create keyrings directory
+      file:
+        path: /etc/apt/keyrings
+        state: directory
+        mode: '0755'
+
+    - name: Add Docker GPG key
+      shell: |
+        curl -fsSL https://download.docker.com/linux/ubuntu/gpg | gpg --dearmor -o /etc/apt/keyrings/docker.gpg
+        chmod a+r /etc/apt/keyrings/docker.gpg
+      args:
+        creates: /etc/apt/keyrings/docker.gpg
+
+    - name: Add Docker repository
+      shell: |
+        echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.gpg] https://download.docker.com/linux/ubuntu $(lsb_release -cs) stable" | tee /etc/apt/sources.list.d/docker.list > /dev/null
+      args:
+        creates: /etc/apt/sources.list.d/docker.list
+
+    - name: Update apt cache after adding Docker repo
+      apt:
+        update_cache: yes
+
+    - name: Install Docker
+      apt:
+        name:
+          - docker-ce
+          - docker-ce-cli
+          - containerd.io
+          - docker-buildx-plugin
+          - docker-compose-plugin
+        state: present
+
+    - name: Start and enable Docker service
+      systemd:
+        name: docker
+        state: started
+        enabled: yes
+
+    - name: Add user to docker group
+      user:
+        name: "{{ ansible_user }}"
+        groups: docker
+        append: yes
+
+        # --- FIX: Force compatible docker Python client ----
+    - name: Remove broken pip versions
+      pip:
+        name:
+          - docker
+          - urllib3
+          - requests
+        state: absent
+        executable: pip3
+
+    - name: Install compatible pip versions (100% working set)
+      pip:
+        name:
+          - "urllib3==1.26.15"
+          - "requests==2.28.2"
+          - "docker==6.1.3"
+        state: present
+        executable: pip3
+
+
+    - name: Verify Docker installation
+      command: docker --version
+      register: docker_version
+      changed_when: false
+
+    - name: Display Docker version
+      debug:
+        msg: "Docker installed: {{ docker_version.stdout }}"
+
+    - name: Test Docker with hello-world
+      docker_container:
+        name: test-hello-world
+        image: hello-world
+        state: started
+        detach: no
+        cleanup: yes
+      register: hello_world
+      changed_when: false
+
+    - name: Docker installation complete
+      debug:
+        msg: "Docker is installed and working correctly!"

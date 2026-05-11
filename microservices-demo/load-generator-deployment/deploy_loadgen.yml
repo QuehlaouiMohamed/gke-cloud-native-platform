@@ -1,0 +1,129 @@
+---
+# ========================================
+# Ansible Playbook: Deploy Load Generator
+# Using official Online Boutique files
+# ========================================
+
+- name: Deploy Load Generator Container
+  hosts: loadgen
+  become: yes
+  gather_facts: yes
+
+  vars:
+    frontend_address: "{{ lookup('env', 'FRONTEND_IP') }}"
+    locust_users: "{{ lookup('env', 'LOCUST_USERS') | default('10', true) }}"
+    locust_spawn_rate: "{{ lookup('env', 'LOCUST_SPAWN_RATE') | default('1', true) }}"
+    workdir: "/opt/loadgen"
+    local_loadgen_path: "{{ lookup('env', 'LOADGEN_SOURCE_PATH') | default('../microservices-demo/src/loadgenerator', true) }}"
+    loadgen_headless: "{{ lookup('env', 'LOADGEN_HEADLESS') | default('false', true) }}"
+
+
+  pre_tasks:
+    - name: Verify frontend address is set
+      fail:
+        msg: "FRONTEND_IP environment variable is not set. Please set it before running this playbook."
+      when: frontend_address == ""
+
+    - name: Display configuration
+      debug:
+        msg:
+          - "Frontend Address: {{ frontend_address }}"
+          - "Locust Users: {{ locust_users }}"
+          - "Locust Spawn Rate: {{ locust_spawn_rate }}"
+          - "Source Path: {{ local_loadgen_path }}"
+
+  tasks:
+    - name: Create working directory
+      become: yes
+      file:
+        path: "{{ workdir }}"
+        state: directory
+        owner: "{{ ansible_user }}"
+        group: "{{ ansible_user }}"
+        mode: '0755'
+
+
+    - name: Copy loadgenerator source files to VM
+      become: no
+      synchronize:
+        src: "{{ local_loadgen_path }}/"
+        dest: "{{ workdir }}/"
+        rsync_opts:
+          - "--exclude=__pycache__"
+          - "--exclude=*.pyc"
+      delegate_to: localhost
+
+
+
+    - name: Verify required files exist
+      stat:
+        path: "{{ workdir }}/{{ item }}"
+      register: file_check
+      loop:
+        - Dockerfile
+        - locustfile.py
+        - requirements.txt
+      failed_when: not file_check.stat.exists
+
+
+    - name: Display files to be used
+      debug:
+        msg: "Using official Online Boutique loadgenerator files from {{ workdir }}"
+
+    - name: Build load generator Docker image
+      docker_image:
+        name: loadgenerator
+        tag: latest
+        source: build
+        build:
+          path: "{{ workdir }}"
+        state: present
+        force_source: yes
+
+    - name: Stop existing load generator container
+      docker_container:
+        name: load-generator
+        state: absent
+      ignore_errors: yes
+
+    - name: Run load generator container
+      docker_container:
+        name: load-generator
+        image: loadgenerator:latest
+        state: started
+        restart_policy: unless-stopped
+        ports:
+          - "8089:8089"
+        env:
+          FRONTEND_ADDR: "{{ frontend_address }}"
+          USERS: "{{ locust_users }}"
+          RATE: "{{ locust_spawn_rate }}"
+          HEADLESS: "{{ loadgen_headless | default('false') }}"
+
+
+    - name: Wait for container to be ready
+      wait_for:
+        port: 8089
+        delay: 5
+        timeout: 60
+
+    - name: Get container status
+      docker_container_info:
+        name: load-generator
+      register: container_info
+
+    - name: Display deployment summary
+      debug:
+        msg:
+          - "=========================================="
+          - "Load Generator Deployed Successfully!"
+          - "=========================================="
+          - "Container Status: {{ container_info.container.State.Status }}"
+          - "Frontend Target: http://{{ frontend_address }}"
+          - "Locust UI: http://{{ ansible_host }}:8089"
+          - "Users: {{ locust_users }}"
+          - "Spawn Rate: {{ locust_spawn_rate }}"
+          - ""
+          - "To view logs: docker logs -f load-generator"
+          - "To restart: docker restart load-generator"
+          - "To stop: docker stop load-generator"

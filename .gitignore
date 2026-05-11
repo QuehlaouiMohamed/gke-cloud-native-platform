@@ -1,0 +1,5 @@
+scripts/k3s/.terraform
+scripts/k3s/.terraform.lock.hcl
+scripts/k3s/terraform.tfstate
+scripts/k3s/terraform.tfstate.backupmicroservices-demo/load-generator-deployment/.terraform/providers/registry.terraform.io/hashicorp/google/7.12.0/linux_amd64/terraform-provider-google_v7.12.0_x5
+.terraform/

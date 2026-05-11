@@ -1,0 +1,23 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: productcatalogservice-canary
+  labels:
+    app: productcatalogservice
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: productcatalogservice
+      track: canary
+  template:
+    metadata:
+      labels:
+        app: productcatalogservice
+        track: canary
+    spec:
+      containers:
+      - name: server
+        image: europe-west6-docker.pkg.dev/m2mosig/microservices-demo/productcatalogservice:v2
+        ports:
+        - containerPort: 3550

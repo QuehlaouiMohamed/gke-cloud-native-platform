@@ -1,0 +1,2 @@
+[loadgen]
+34.27.46.63 ansible_user=quehlaoui02_gmail_com ansible_ssh_private_key_file=/home/quehlaoui/.ssh/gcp_key ansible_python_interpreter=/usr/bin/python3
